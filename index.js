@@ -26,9 +26,9 @@ function options(question) {
   return Object.entries(question.criteria);
 }
 
-function cosine(a, b) {
-  const dot = a.reduce((sum, value, i) => sum + value * b[i], 0);
-  const norm = Math.hypot(...a) * Math.hypot(...b);
+function cosine(left, right) {
+  const dot = left.reduce((sum, value, index) => sum + value * right[index], 0);
+  const norm = Math.hypot(...left) * Math.hypot(...right);
   return norm ? dot / norm : 0;
 }
 
@@ -43,16 +43,16 @@ function answer(question, entries, probabilities) {
   if (question.type === 'noul') {
     return { type: 'noul', noul: probabilities[0] };
   }
-  const entropy = -probabilities.reduce((sum, p) => sum + p * Math.log(p), 0);
+  const entropy = -probabilities.reduce((sum, prob) => sum + prob * Math.log(prob), 0);
   const common = {
     type: question.type,
-    probabilities: Object.fromEntries(entries.map(([key], i) => [key, probabilities[i]])),
+    probabilities: Object.fromEntries(entries.map(([key], index) => [key, probabilities[index]])),
     confidence: 1 - entropy / Math.log(entries.length),
   };
   if (question.type === 'score') {
     return {
       ...common,
-      score: probabilities.reduce((sum, p, i) => sum + p * i, 0),
+      score: probabilities.reduce((sum, prob, level) => sum + prob * level, 0),
       legend: Object.fromEntries(entries),
     };
   }
@@ -64,9 +64,9 @@ export async function classify(input) {
   const questions = Object.entries(input.questions);
   const entries = questions.map(([, question]) => options(question));
   const texts = [text(input.state)];
-  const offsets = questions.map(([, question], i) => {
+  const offsets = questions.map(([, question], questionIndex) => {
     const offset = texts.length;
-    for (const [key, description] of entries[i]) {
+    for (const [key, description] of entries[questionIndex]) {
       texts.push(`${text(question.instructions)}\n${key}: ${text(description ?? key)}`);
     }
     return offset;
@@ -76,17 +76,18 @@ export async function classify(input) {
   let inputTokens = 0;
   // Small sequential batches avoid a single large inference request or a burst of calls.
   const texts_length = texts.length;
-  for (let i = 0; i < texts_length; i += 32) {
-    const result = await env.AI.run(MODEL, { text: texts.slice(i, i + 32) });
+  for (let batchStart = 0; batchStart < texts_length; batchStart += 32) {
+    const result = await env.AI.run(MODEL, { text: texts.slice(batchStart, batchStart + 32) });
     embeddings.push(...result.data);
     inputTokens += result.usage?.input_tokens ?? result.usage?.prompt_tokens ?? 0;
   }
 
   return {
     model: MODEL,
-    answers: Object.fromEntries(questions.map(([id, question], i) => {
-      const scores = entries[i].map((_, j) => cosine(embeddings[0], embeddings[offsets[i] + j]));
-      return [id, answer(question, entries[i], distribution(scores))];
+    answers: Object.fromEntries(questions.map(([id, question], questionIndex) => {
+      const scores = entries[questionIndex].map((entry, optionIndex) =>
+        cosine(embeddings[0], embeddings[offsets[questionIndex] + optionIndex]));
+      return [id, answer(question, entries[questionIndex], distribution(scores))];
     })),
     usage: { input_tokens: inputTokens, output_tokens: 0 },
   };
