@@ -17,13 +17,13 @@ function text(value) {
 }
 
 function options(question) {
-  if (question.type === 'noul') {
+  if (question?.type === 'noul') {
     return Object.entries({
       true: question.criteria?.true ?? 'Yes, the proposition is true.',
       false: question.criteria?.false ?? 'No, the proposition is false.',
     });
   }
-  return Object.entries(question.criteria);
+  return Object.entries(question?.criteria ?? question);
 }
 
 function cosine(left, right) {
@@ -61,13 +61,13 @@ function answer(question, entries, probabilities) {
 }
 
 export async function classify(input) {
-  const questions = Object.entries(input.questions);
+  const questions = Object.entries(input.questions ?? input);
   const entries = questions.map(([, question]) => options(question));
   const texts = [text(input.state)];
   const offsets = questions.map(([, question], questionIndex) => {
     const offset = texts.length;
     for (const [key, description] of entries[questionIndex]) {
-      texts.push(`${text(question.instructions)}\n${key}: ${text(description ?? key)}`);
+      texts.push(`${text(question.instructions ?? question)}\n${key}: ${text(description ?? key)}`);
     }
     return offset;
   });
